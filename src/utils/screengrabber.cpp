@@ -244,6 +244,13 @@ QPixmap ScreenGrabber::selectMonitorAndCrop(const QPixmap& fullScreenshot,
         return cropToMonitor(fullScreenshot, 0);
     }
 
+#if !defined(Q_OS_WIN)
+    // Fork: on X11 without Capture Active Monitor, select across all monitors.
+    if (!m_info.waylandDetected() && !ConfigHandler().captureActiveMonitor()) {
+        return fullScreenshot;
+    }
+#endif
+
     // Capture Active Monitor: auto-select monitor under cursor
     if (ConfigHandler().captureActiveMonitor()) {
         if (m_info.waylandDetected()) {

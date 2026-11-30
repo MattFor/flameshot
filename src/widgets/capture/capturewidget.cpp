@@ -108,6 +108,7 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
 
     ScreenGrabber grabber;
     QScreen* selectedScreen = nullptr;
+    bool spanDesktop = false;
 
 #if (defined(Q_OS_WIN) || defined(Q_OS_MACOS))
     // Top left of the whole set of screens
@@ -175,9 +176,14 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
         resize(currentScreen->size());
 // LINUX
 #else
+        // Fork: no screen picked on several monitors means the grab covers
+        // them all (X11), so the overlay spans the whole desktop.
+        spanDesktop =
+          selectedScreen == nullptr && QGuiApplication::screens().size() > 1;
 // Call cmake with -DFLAMESHOT_DEBUG_CAPTURE=ON to enable easier debugging
 #if !defined(FLAMESHOT_DEBUG_CAPTURE)
-        if (DesktopInfo().waylandDetected()) {
+        // A managed window cannot span monitors, so bypass the WM then.
+        if (DesktopInfo().waylandDetected() || spanDesktop) {
             setWindowFlags(Qt::BypassWindowManagerHint |
                            Qt::WindowStaysOnTopHint | Qt::FramelessWindowHint |
                            Qt::Tool);
@@ -189,11 +195,15 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
         }
 #endif
 
-        // Always display on the selected screen (not spanning entire desktop)
-        if (selectedScreen == nullptr) {
-            selectedScreen = QGuiApplication::primaryScreen();
+        QRect screenGeom;
+        if (spanDesktop) {
+            screenGeom = grabber.desktopGeometry();
+        } else {
+            if (selectedScreen == nullptr) {
+                selectedScreen = QGuiApplication::primaryScreen();
+            }
+            screenGeom = selectedScreen->geometry();
         }
-        QRect screenGeom = selectedScreen->geometry();
         move(screenGeom.topLeft());
         resize(screenGeom.size());
 
@@ -205,7 +215,20 @@ CaptureWidget::CaptureWidget(const CaptureRequest& req,
     }
 
     QVector<QRect> areas;
-    if (m_context.fullscreen) {
+    if (m_context.fullscreen && spanDesktop) {
+        // Every screen relative to the overlay; the cursor's screen first, as
+        // the help message goes on the first area.
+        const QPoint origin = grabber.desktopGeometry().topLeft();
+        QScreen* cursorScreen = QGuiAppCurrentScreen().currentScreen();
+        for (QScreen* const screen : QGuiApplication::screens()) {
+            QRect r = screen->geometry().translated(-origin);
+            if (screen == cursorScreen) {
+                areas.prepend(r);
+            } else {
+                areas.append(r);
+            }
+        }
+    } else if (m_context.fullscreen) {
         // Always display on a single screen, normalized to (0, 0)
         QScreen* screenForAreas = selectedScreen;
         if (!screenForAreas) {
