@@ -3,7 +3,7 @@
 This fork is Flameshot with one change: on X11 the selection overlay covers every monitor again, so
 one selection can cross from one monitor to the next. Flameshot 14 dropped that and asks which
 monitor to capture instead ([#4894](https://github.com/flameshot-org/flameshot/issues/4894)). When
-upstream brings it back, this fork is retired.
+upstream brings it back, this fork ends.
 
 The change is in `src/utils/screengrabber.cpp` (`selectMonitorAndCrop` keeps the whole desktop) and
 `src/widgets/capture/capturewidget.cpp` (the overlay spans the desktop). It applies when
