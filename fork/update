@@ -1,0 +1,47 @@
+#!/bin/sh
+# Keeps this fork on the newest Flameshot release and installs it into ~/.local.
+#   fork/update   fast-forward to what is published, merge the newest upstream release, build,
+#                 install, then push the merge; does nothing when the install is already current
+# Needs cmake, ninja, a C++ compiler, qt6-base-devel, qt6-tools-devel, qt6-svg-devel and
+# KDSingleApplication. Keep Void's flameshot package installed: it holds the runtime libraries.
+set -eu
+cd "$(dirname "$0")/.."
+
+[ -z "$(git status --porcelain)" ] || {
+    echo "Uncommitted changes here: commit or stash them first." >&2
+    exit 1
+}
+git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/flameshot-org/flameshot.git
+# the other machine may have merged since: start from what is published
+git fetch -q origin
+git merge -q --ff-only origin/master || {
+    echo "This checkout and origin have diverged: sort that out first." >&2
+    exit 1
+}
+git fetch -q upstream --tags
+latest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+if ! git merge-base --is-ancestor "$latest" HEAD; then
+    git merge -q --no-edit "$latest" || {
+        echo "Flameshot ${latest#v} does not merge cleanly: resolve it, commit, then run this again." >&2
+        exit 1
+    }
+fi
+
+head=$(git rev-parse HEAD)
+bin=$HOME/.local/bin/flameshot
+# a library update can break the old binary, so check that it still runs
+if [ "$(cat build/installed-commit 2>/dev/null)" = "$head" ] && "$bin" --version >/dev/null 2>&1; then
+    echo "Flameshot ${latest#v} (fork) is already installed."
+    exit
+fi
+
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
+    -DDISABLE_UPDATE_CHECKER=ON -DUSE_BUNDLED_KDSINGLEAPPLICATION=OFF >/dev/null
+cmake --build build
+cmake --install build >/dev/null
+echo "$head" >build/installed-commit
+# a running daemon is the old build
+pkill -x -u "$(id -u)" flameshot || true
+
+[ "$(git rev-parse origin/master)" = "$head" ] || git push -q origin master
+echo "Installed Flameshot ${latest#v} (fork) into ~/.local."
